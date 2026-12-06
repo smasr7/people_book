@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../cubit/people_cubit.dart';
 import '../cubit/settings_cubit.dart';
 import '../widgets/person_tile.dart';
+import 'favourites_screen.dart';
 import 'person_details_screen.dart';
 import 'settings_screen.dart';
 
@@ -22,7 +23,13 @@ class PeopleScreen extends StatelessWidget {
           title: const Text('People'),
           actions: [
             TextButton(
-              onPressed: () {},
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const FavouritesScreen(),
+                  ),
+                );
+              },
               child: const Text('Favourites'),
             ),
             TextButton(

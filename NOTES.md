@@ -63,3 +63,64 @@ On Android it is stored at `/data/data/com.example.people_book/shared_prefs/Flut
 **Uninstall the app and install it again. What happened to the settings?**
 
 All settings were wiped back to their defaults (light theme, 20 per page, empty nationalities and a brand-new seed), because Android deletes the app's private `/data/data/com.example.people_book/` directory when the app is uninstalled.
+
+## Part 5
+
+**SQLite type chosen for `birthday` (T16)**
+
+I stored `birthday` as `TEXT` using `birthday.toIso8601String()` and read it back with `DateTime.parse(row['birthday'] as String)`. SQLite has no built-in `DateTime` type, and ISO-8601 text is readable in App Inspection, preserves the exact timestamp, and parses back cleanly in Dart.
+
+**Write `search` once with the text interpolated into the SQL string and search for `O'Brien`. What happens, and what does `whereArgs` do differently?**
+
+If we interpolate the text directly, the query becomes `WHERE first_name LIKE '%O'Brien%' OR last_name LIKE '%O'Brien%'`. The apostrophe inside `O'Brien` closes the SQL string early, leaving `Brien%'` outside the quotes, so SQLite throws a `DatabaseException` syntax error (and in general this also opens the query to SQL injection). With `LIKE ?` and `whereArgs`, SQLite compiles the SQL structure first and binds `%O'Brien%` separately as pure text data, so the apostrophe is matched safely as a normal character.
+
+**After T16, the app on a phone that already had the database fails with `no such column`. Why? Name two ways to fix it and say which one is acceptable for an app that real users have installed.**
+
+`onCreate` runs only when `people_book.db` does not exist yet. On a phone that already created the database earlier, changing the `CREATE TABLE` string in code does not update the existing file on disk, so inserting the new fields fails with `no such column`. Two ways to fix it are:
+1. Uninstall the app (or delete the `.db` file) so `onCreate` builds the table again from scratch.
+2. Increase the database `version` number and add the missing columns with `ALTER TABLE` inside `onUpgrade`.
+
+Only the second option (`version` + `onUpgrade`) is acceptable when real users have the app installed, because reinstalling deletes all of their saved data.
+
+**Why does the table store the whole person and not only the uuid?**
+
+`randomuser.me` cannot look up a single person by `uuid` later, and the favourites screen must work with no internet connection at all. Saving the whole flattened `Person` row in SQLite means the favourites list and the person's details screen have everything they need offline after a restart.
+
+**Open the database with App Inspection in Android Studio and run `SELECT nat, COUNT(*) FROM favourites GROUP BY nat`. Paste the result.**
+
+```text
+nat | COUNT(*)
+----+---------
+BR  | 1
+IR  | 1
+US  | 2
+```
+
+## Checkpoint Questions
+
+**1. Trace one person from the HTTP response to a favourites row, and back onto the screen after a restart with no network. Name every type it passes through (`String`, `Map`, `Person`, row, state) and the file where each step happens.**
+
+1. **HTTP `String` to JSON `Map`** (`lib/data/people_api.dart`): `_client.get(uri)` returns the response body as a `String`, and `jsonDecode` converts it into a `Map<String, dynamic>`.
+2. **JSON `Map` to `Person`** (`lib/models/people_page.dart`, `lib/models/person.dart`): `PeoplePage.fromJson` reads the `results` list of maps and calls `Person.fromJson` on each entry, flattening the nested maps into a `Person` inside `PeoplePage`.
+3. **`Person` to list state and screen** (`lib/cubit/people_cubit.dart`, `lib/screens/people_screen.dart`, `lib/widgets/person_tile.dart`): `PeopleCubit.load()` emits a `PeopleLoaded` state holding `List<Person>`, and `PeopleScreen` renders each `Person` with `PersonTile`.
+4. **`Person` to row `Map` to SQLite row** (`lib/cubit/favourites_cubit.dart`, `lib/models/person.dart`, `lib/data/favourites_db.dart`): When starred, `FavouritesCubit.toggle(person)` calls `FavouritesDb.add(person)`. `person.toMap()` turns the `Person` into a flat `Map<String, Object?>` with snake_case keys, `add` attaches `saved_at`, and `_db.insert` writes it as a row in the `favourites` table.
+5. **SQLite row back to screen offline after restart** (`lib/main.dart`, `lib/data/favourites_db.dart`, `lib/models/person.dart`, `lib/cubit/favourites_cubit.dart`, `lib/screens/favourites_screen.dart`): On startup `main()` awaits `FavouritesDb.open()` and starts `FavouritesCubit..load()`. `FavouritesDb.all()` queries the table and gets each SQLite row as a `Map<String, Object?>`, `Person.fromMap` rebuilds each `Person`, `FavouritesCubit` emits `FavouritesLoaded` (with `List<Person>` and `Set<String>` uuids), and `FavouritesScreen` draws the saved people on screen with zero network calls.
+
+**2. The app uses three places for data: the network, `shared_preferences` and SQLite. For each, name one thing this app keeps there and one reason it does not belong in the other two.**
+
+- **Network (`randomuser.me`)**: Supplies fresh generated people pages. They do not belong in `shared_preferences` because preferences are not meant for large structured lists, and they do not belong in SQLite permanently because the user has not chosen to keep every browsed page.
+- **`shared_preferences`**: Stores small settings such as `dark_mode`, `page_size`, `nationalities` and `seed`. They cannot go on the network because the API is read-only with no user account, and putting four simple key-value settings into a SQLite table would add schema and query boilerplate for no benefit.
+- **SQLite (`people_book.db`)**: Stores the user's favourite people and their notes. They cannot stay only on the network because the API never stores user data, has no lookup-by-uuid endpoint and fails offline; they do not belong in `shared_preferences` because we need to sort by `saved_at`, search names with `LIKE`, count rows and update individual notes.
+
+**3. What do `seed` and `page` do together, and why does the app save the seed?**
+
+`seed` locks the random generator on the server to one deterministic list of people, and `page` selects which chunk of that list to fetch (`1`, `2`, `3`, ...). Without the same `seed`, `page=2` would just generate a brand-new random batch instead of continuing page 1. The app saves `seed` in `shared_preferences` so that retrying after a failure, changing page size, or restarting the app brings back the same people until the user pulls to refresh for a new seed.
+
+**4. When does `onCreate` run and when does `onUpgrade` run? What does a user lose if your fix for a schema change is to reinstall the app?**
+
+`onCreate` runs once when the database file is created for the very first time. `onUpgrade` runs when the database file already exists on the phone with a lower version number than the `version` passed to `openDatabase` (such as moving from version 1 to version 2). If you rely on reinstalling the app for schema changes, the user loses all of their saved favourites, custom notes and app settings.
+
+**5. Why must every value in a query go through `?`, and why are preference keys constants? Give the bug each rule prevents.**
+
+- Passing query values through `?` (`whereArgs`) makes SQLite treat user input strictly as data rather than executable SQL. It prevents query crashes or SQL injection when a name or note contains special characters like a single quote (for example searching for `O'Brien`).
+- Defining preference keys as `static const` strings means the compiler checks the identifier in one place instead of relying on repeated string literals. It prevents a silent typo bug (like writing `'dark_mode'` in the setter and `'darkMode'` in the getter) where the compiler reports no error, the getter always reads `null`, and the app keeps resetting to the default value.
