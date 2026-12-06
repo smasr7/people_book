@@ -1,5 +1,6 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../data/people_api.dart';
+import '../data/settings_store.dart';
 import '../models/person.dart';
 
 sealed class PeopleState {
@@ -30,17 +31,19 @@ final class PeopleLoaded extends PeopleState {
 }
 
 class PeopleCubit extends Cubit<PeopleState> {
-  PeopleCubit(this._api) : super(const PeopleLoading());
-  final PeopleApi _api;
-  String _currentSeed = 'lab12';
+  PeopleCubit(this._api, this._settings) : super(const PeopleLoading());
 
-  Future<void> load({String? seed}) async {
-    if (seed != null) {
-      _currentSeed = seed;
-    }
+  final PeopleApi _api;
+  final SettingsStore _settings;
+
+  Future<void> load() async {
     emit(const PeopleLoading());
     try {
-      final page = await _api.getPeople(seed: _currentSeed);
+      final page = await _api.getPeople(
+        seed: _settings.seed,
+        results: _settings.pageSize,
+        nats: _settings.nationalities,
+      );
       if (isClosed) return;
       emit(PeopleLoaded(page.people, seed: page.seed, page: page.page));
     } on ApiException catch (e) {
@@ -48,9 +51,10 @@ class PeopleCubit extends Cubit<PeopleState> {
     }
   }
 
-  Future<void> refresh() {
+  Future<void> refresh() async {
     final newSeed = DateTime.now().millisecondsSinceEpoch.toString();
-    return load(seed: newSeed);
+    await _settings.setSeed(newSeed);
+    await load();
   }
 
   Future<void> loadMore() async {
@@ -69,6 +73,8 @@ class PeopleCubit extends Cubit<PeopleState> {
       final next = await _api.getPeople(
         seed: current.seed,
         page: current.page + 1,
+        results: _settings.pageSize,
+        nats: _settings.nationalities,
       );
       if (isClosed) return;
       emit(

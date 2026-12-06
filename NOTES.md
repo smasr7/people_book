@@ -42,3 +42,24 @@ When the user taps Retry after an error, they still want the list that failed to
 **Lab 11 needed a second request for details and this lab does not. What in the two APIs explains the difference?**
 
 In Lab 11 the API had an endpoint for fetching a single item by id with full details. `randomuser.me` already returns every field we asked for in `inc` right inside the list response, and it has no endpoint to look up one generated user by `uuid` later anyway. So passing the `Person` object straight to the details screen avoids an extra network call and is the only way it can work.
+
+## Part 4
+
+**Sort these into belongs in `shared_preferences` or does not, with one reason each: the theme, a login token, 500 favourite people, the last seed.**
+
+- **Theme**: Belongs in `shared_preferences` because it is a single small `bool` setting read at startup.
+- **Login token**: Does **not** belong in `shared_preferences` because preferences are stored in plain text without encryption (a login token belongs in secure storage like Keystore/Keychain).
+- **500 favourite people**: Does **not** belong in `shared_preferences` because it is a large list of structured records that we need to search, sort, update and delete individually (that belongs in SQLite).
+- **Last seed**: Belongs in `shared_preferences` because it is one short `String` value used to restore the user's last list.
+
+**Misspell the key in one getter only. Does the compiler complain? What does the user see?**
+
+No, the compiler does not complain at all because keys are just plain `String` values. At runtime, the setter writes to the real key while the misspelled getter looks up a different key that was never saved, gets `null`, and falls back to the default value every time. The user sees their setting snap back to the default whenever the store is read again.
+
+**With Device Explorer in Android Studio, find the file where your values are stored. What format is it, and what do your keys look like inside?**
+
+On Android it is stored at `/data/data/com.example.people_book/shared_prefs/FlutterSharedPreferences.xml`. The format is XML, and the plugin adds `flutter.` in front of every key name, so they look like `flutter.dark_mode`, `flutter.page_size`, `flutter.nationalities` and `flutter.seed`.
+
+**Uninstall the app and install it again. What happened to the settings?**
+
+All settings were wiped back to their defaults (light theme, 20 per page, empty nationalities and a brand-new seed), because Android deletes the app's private `/data/data/com.example.people_book/` directory when the app is uninstalled.
