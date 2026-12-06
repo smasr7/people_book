@@ -32,3 +32,13 @@ Using `as double` crashes at runtime with a `TypeError` because the JSON sends c
 **The response also contains `login.password` and its hashes. Your model ignores them. Why is ignoring every key you do not need the right default?**
 
 First, we should not keep sensitive data like passwords, salts or hashes in memory or save them into SQLite later when the app has no use for them. Second, ignoring extra keys keeps `Person` small and avoids breaking the app if the API changes or removes fields we never needed anyway.
+
+## Part 3
+
+**Retry keeps the seed and pull to refresh changes it. Why is that the right behaviour for each?**
+
+When the user taps Retry after an error, they still want the list that failed to load, so keeping the same seed tries to fetch that exact list again. When the user pulls to refresh on an already loaded list, they are asking for new random people, so picking a new seed gives a fresh list instead of showing the same people again.
+
+**Lab 11 needed a second request for details and this lab does not. What in the two APIs explains the difference?**
+
+In Lab 11 the API had an endpoint for fetching a single item by id with full details. `randomuser.me` already returns every field we asked for in `inc` right inside the list response, and it has no endpoint to look up one generated user by `uuid` later anyway. So passing the `Person` object straight to the details screen avoids an extra network call and is the only way it can work.
