@@ -22,3 +22,13 @@ Yes. All returned people were female, and repeating the request gave the same pe
 
 `info` only has seed, results, page and version. The server never gives a total and never says "no more people". So the button can't know when to stop, and the user can keep loading more pages. The app only has to handle a failed request (no internet or server down) by keeping the people already shown.
 
+
+## Part 2
+
+**`coordinates.latitude` arrives as `"-69.8246"`. What happens with `as double`? What is the right call?**
+
+Using `as double` crashes at runtime with a `TypeError` because the JSON sends coordinates as strings in quotes, not numbers. Dart does not convert a `String` to a `double` with a cast. The right call is `double.parse(coordinates['latitude'] as String)`.
+
+**The response also contains `login.password` and its hashes. Your model ignores them. Why is ignoring every key you do not need the right default?**
+
+First, we should not keep sensitive data like passwords, salts or hashes in memory or save them into SQLite later when the app has no use for them. Second, ignoring extra keys keeps `Person` small and avoids breaking the app if the API changes or removes fields we never needed anyway.
